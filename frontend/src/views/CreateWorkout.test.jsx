@@ -10,6 +10,7 @@ import { EXDB } from '../lib/exercises-data.js'
 import CreateWorkout, { addCustomWorkout } from './CreateWorkout.jsx'
 import Train from './Train.jsx'
 import { loadDraft } from '../lib/workout-draft.js'
+import { actionSound } from '../lib/action-sound.js'
 
 const nav = vi.fn()
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav, useLocation: () => ({ pathname: '/train/new' }) }))
@@ -20,6 +21,7 @@ vi.mock('../sheets.jsx', async importOriginal => ({
   exConfigSheet: (...a) => sheets.config(...a),
   startFlow: (...a) => sheets.startFlow(...a),
 }))
+vi.mock('../lib/action-sound.js', () => ({ actionSound: vi.fn() }))
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const A = EXDB[0].id, B = EXDB[1].id
@@ -252,6 +254,43 @@ describe('an unfinished workout survives the app being left', () => {
     await mount(<CreateWorkout key="id" />)
     expect(text()).toContain('Draf tersimpan di perangkat ini')
     expect(btn('Mulai dari awal')).toBeTruthy()
+  })
+})
+
+describe('adding and removing answers with a toast and a sound', () => {
+  it('a "+" in the picker says it was added, once, with the add sound', async () => {
+    await mount(<CreateWorkout />)
+    await type(host.querySelector('#cw-name'), 'Shoulder')
+    await click(btn('Add exercise'))
+    actionSound.mockClear()
+    await act(async () => { sheets.picker({ id: A }, true) })
+    expect(useUI.getState().toastMsg).toContain('added to Shoulder')
+    expect(actionSound).toHaveBeenCalledTimes(1)
+    expect(actionSound).toHaveBeenCalledWith('add')
+  })
+  it('an exercise added through its settings sheet answers too', async () => {
+    await mount(<CreateWorkout />)
+    await click(btn('Add exercise'))
+    actionSound.mockClear()
+    await act(async () => { sheets.picker({ id: A }, false) })
+    await act(async () => { sheets.config.mock.calls[0][2]({ sets: 3, reps: 10 }) })
+    expect(useUI.getState().toastMsg).toContain('added to')
+    expect(actionSound).toHaveBeenCalledWith('add')
+  })
+  it('removing one plays the delete sound, says so, and Undo puts it back where it was', async () => {
+    await mount(<CreateWorkout />)
+    await click(btn('Add exercise'))
+    await act(async () => { sheets.picker({ id: A }, true) }); await act(async () => { sheets.picker({ id: B }, true) })
+    const titles = () => [...host.querySelectorAll('.cw-ex-t')].map(n => n.textContent)
+    const before = titles()
+    actionSound.mockClear()
+    await click(host.querySelectorAll('.cw-ex-b button[aria-label^="Remove"]')[0])
+    expect(host.querySelectorAll('.cw-ex')).toHaveLength(1)
+    expect(actionSound).toHaveBeenCalledWith('delete')
+    expect(useUI.getState().toastMsg).toContain('left the routine')
+    await act(async () => { useUI.getState().toastAction.run() })
+    expect(host.querySelectorAll('.cw-ex')).toHaveLength(2)
+    expect(titles()).toEqual(before)
   })
 })
 

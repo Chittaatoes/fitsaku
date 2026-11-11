@@ -10,6 +10,7 @@ import { DEFAULT_GLYPH } from '../lib/glyphs.js'
 import { scheduleModeOf } from '../lib/rotation.js'
 import { loadDraft, saveDraft, clearDraft, isEmptyDraft } from '../lib/workout-draft.js'
 import { exercisePicker, exConfigSheet, startFlow } from '../sheets.jsx'
+import { actionSound } from '../lib/action-sound.js'
 import { Button } from '../components/ui.jsx'
 import Icon from '../components/Icon.jsx'
 
@@ -48,10 +49,26 @@ export default function CreateWorkout() {
   const order = weekOrder(weekStartOf(S))
   const ready = name.trim().length > 0 && ex.length > 0
 
+  // Every way of adding or removing an exercise answers: a short sound and a toast, as in Plan's routine editor. The "+" in
+  // the picker keeps the picker open to add more, so without this nothing would say the tap had counted.
+  const added = (picked, item) => {
+    setEx(cur => [...cur, item])
+    useUI.getState().toast(t('“{0}” added to {1}', exerciseNameText(picked), name.trim() || t('Workout')))
+    actionSound('add')
+  }
   const addExercise = () => exercisePicker((picked, quick) => {
-    if (quick) setEx(cur => [...cur, { id: picked.id, ...defaultConfig(picked.id) }])
-    else exConfigSheet(picked, null, cfg => setEx(cur => [...cur, { id: picked.id, ...cfg }]), null, null, null, null, undefined, { backups: true })
+    if (quick) added(picked, { id: picked.id, ...defaultConfig(picked.id) })
+    else exConfigSheet(picked, null, cfg => added(picked, { id: picked.id, ...cfg }), null, null, null, null, undefined, { backups: true })
   })
+  // Taking one out has an Undo: it goes back to where it was.
+  const remove = i => {
+    const item = ex[i]
+    if (!item) return
+    setEx(cur => cur.filter((_, k) => k !== i))
+    actionSound('delete')
+    useUI.getState().toast(t('“{0}” left the routine.', exerciseNameText(exOr(item.id))),
+      { action: t('Undo'), onAction: () => setEx(cur => { const next = [...cur]; next.splice(Math.min(i, next.length), 0, item); return next }) })
+  }
   const move = (i, to) => setEx(cur => {
     if (to < 0 || to >= cur.length) return cur
     const next = [...cur]; const [m] = next.splice(i, 1); next.splice(to, 0, m); return next
@@ -97,7 +114,7 @@ export default function CreateWorkout() {
             <span className="cw-ex-b">
               <button type="button" className="iconbtn" aria-label={t('Move up')} disabled={i === 0} onClick={() => move(i, i - 1)}><Icon name="arrowUp" /></button>
               <button type="button" className="iconbtn" aria-label={t('Move down')} disabled={i === ex.length - 1} onClick={() => move(i, i + 1)}><Icon name="arrowDown" /></button>
-              <button type="button" className="iconbtn" aria-label={t('Remove {0}', exerciseNameText(item))} onClick={() => setEx(cur => cur.filter((_, k) => k !== i))}><Icon name="xmark" /></button>
+              <button type="button" className="iconbtn" aria-label={t('Remove {0}', exerciseNameText(item))} onClick={() => remove(i)}><Icon name="xmark" /></button>
             </span>
           </li>
         })}
